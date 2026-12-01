@@ -15,6 +15,8 @@
 
 import json
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import re
 import sys
 from pathlib import Path
@@ -25,6 +27,8 @@ from bs4 import BeautifulSoup
 CHANNEL = "ArmeniaBlackouts"
 STATE_FILE = Path(__file__).with_name("state.json")
 MAX_PAGES = 5  # сколько страниц истории догружать, если давно не проверяли
+TZ = ZoneInfo("Asia/Yerevan")
+DATES = {}  # id поста -> дата публикации
 
 
 # ---------- чтение канала ----------
@@ -42,6 +46,13 @@ def fetch_page(before=None):
         text_el = msg.select_one("div.tgme_widget_message_text")
         if not text_el:
             continue
+        time_el = msg.select_one("a.tgme_widget_message_date time[datetime]")
+        if time_el:
+            try:
+                dt = datetime.fromisoformat(time_el["datetime"]).astimezone(TZ)
+                DATES[post_id] = dt.strftime("%d.%m.%Y %H:%M")
+            except ValueError:
+                pass
         for br in text_el.find_all("br"):
             br.replace_with("\n")
         posts.append((post_id, text_el.get_text()))
@@ -210,8 +221,10 @@ def main():
 
 def send_hit(token, chat_id, pid, kind, lines):
     snippet = "\n".join("• " + l for l in lines)[:3000]
+    date = DATES.get(pid)
+    date_line = f"🕒 Опубликовано: {date}\n" if date else ""
     tg("sendMessage", token=token, chat_id=chat_id,
-       text=f"{kind_label(kind)}\n\n{snippet}\n\nhttps://t.me/{CHANNEL}/{pid}",
+       text=f"{kind_label(kind)}\n{date_line}\n{snippet}\n\nhttps://t.me/{CHANNEL}/{pid}",
        disable_web_page_preview="true")
 
 
