@@ -1,0 +1,48 @@
+name: Проверка отключений
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # каждые 10 минут (GitHub иногда запускает с задержкой)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check — обычная проверка, test — прогнать последние посты канала"
+        default: "test"
+        type: choice
+        options: [check, test]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: outage-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install requests beautifulsoup4
+
+      - name: Проверить канал
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          STREETS: ${{ secrets.STREETS }}
+          HOUSE: ${{ secrets.HOUSE }}
+          MODE: ${{ inputs.mode || 'check' }}
+        run: python check_outages.py
+
+      - name: Запомнить последний просмотренный пост
+        run: |
+          git config user.name "outage-bot"
+          git config user.email "outage-bot@users.noreply.github.com"
+          git add state.json 2>/dev/null || true
+          git diff --cached --quiet || (git commit -m "update state" && git push)
